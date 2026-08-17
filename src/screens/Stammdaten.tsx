@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { exportAlleDaten, getStammdaten, importAlleDaten, saveStammdaten } from '../db'
+import { getFamilienCode } from '../sync'
 
 interface Props {
   onDone: () => void
@@ -11,6 +12,8 @@ export function Stammdaten({ onDone }: Props) {
   const [medikament, setMedikament] = useState('')
   const [geladen, setGeladen] = useState(false)
   const importInputRef = useRef<HTMLInputElement>(null)
+  const [kopiert, setKopiert] = useState(false)
+  const familienCode = getFamilienCode() ?? ''
 
   useEffect(() => {
     getStammdaten().then((s) => {
@@ -50,6 +53,12 @@ export function Stammdaten({ onDone }: Props) {
     setMedikament(s.medikament)
   }
 
+  async function codeKopieren() {
+    await navigator.clipboard.writeText(familienCode)
+    setKopiert(true)
+    setTimeout(() => setKopiert(false), 2000)
+  }
+
   if (!geladen) return null
 
   return (
@@ -79,10 +88,25 @@ export function Stammdaten({ onDone }: Props) {
         Speichern
       </button>
 
+      <h2>Familien-Code</h2>
+      <p className="hint">
+        Gib diesen Code auf einem weiteren Gerät ein, damit dort dieselben Daten erscheinen.
+      </p>
+      <div className="field">
+        <span>Dein Familien-Code</span>
+        <div className="menge-row">
+          <input value={familienCode} readOnly />
+          <button className="btn-secondary" onClick={codeKopieren}>
+            {kopiert ? 'Kopiert ✓' : 'Kopieren'}
+          </button>
+        </div>
+      </div>
+
       <h2>Backup</h2>
       <p className="hint">
-        Alle Daten liegen nur auf diesem Gerät. Als Sicherheitskopie oder zum Übertragen auf ein
-        anderes Gerät können sie als Datei exportiert und dort wieder importiert werden.
+        Die Daten werden automatisch zwischen allen Geräten mit demselben Familien-Code
+        synchronisiert. Zusätzlich können sie als Datei exportiert und auf einem neuen Familien-Code
+        wieder importiert werden.
       </p>
       <button className="btn-secondary" onClick={backupExportieren}>
         Backup exportieren

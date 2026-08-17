@@ -1,95 +1,131 @@
-import Dexie, { type Table } from 'dexie'
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  addDoc,
+  updateDoc,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore'
+import { db as firestore } from './firebase'
+import { getFamilienCode } from './sync'
 import type { Stammdaten, Tag, Eintrag } from './types'
 
-class TrinkprotokollDB extends Dexie {
-  stammdaten!: Table<Stammdaten, number>
-  tage!: Table<Tag, number>
-  eintraege!: Table<Eintrag, number>
-
-  constructor() {
-    super('trinkprotokoll')
-    this.version(1).stores({
-      stammdaten: 'id',
-      tage: '++id, datum',
-      eintraege: '++id, tagId, uhrzeit',
-    })
-  }
+function code(): string {
+  const c = getFamilienCode()
+  if (!c) throw new Error('Kein Familien-Code gesetzt')
+  return c
 }
 
-export const db = new TrinkprotokollDB()
+// Firestore lehnt `undefined`-Feldwerte ab; optionale Formularfelder kommen aber als undefined an.
+function ohneUndefined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>
+}
+
+const stammdatenDoc = () => doc(firestore, 'families', code(), 'stammdaten', 'info')
+const tageCol = () => collection(firestore, 'families', code(), 'tage')
+const tagDoc = (tagId: string) => doc(firestore, 'families', code(), 'tage', tagId)
+const eintraegeCol = (tagId: string) => collection(firestore, 'families', code(), 'tage', tagId, 'eintraege')
+const eintragDoc = (tagId: string, id: string) =>
+  doc(firestore, 'families', code(), 'tage', tagId, 'eintraege', id)
 
 export async function getStammdaten(): Promise<Stammdaten> {
-  const existing = await db.stammdaten.get(1)
-  if (existing) return existing
-  const leer: Stammdaten = { id: 1, name: '', geburtsdatum: '', medikament: '' }
-  await db.stammdaten.put(leer)
-  return leer
+  const snap = await getDoc(stammdatenDoc())
+  if (snap.exists()) return snap.data() as Stammdaten
+  return { name: '', geburtsdatum: '', medikament: '' }
 }
 
-export async function saveStammdaten(data: Omit<Stammdaten, 'id'>): Promise<void> {
-  await db.stammdaten.put({ ...data, id: 1 })
+export async function saveStammdaten(data: Stammdaten): Promise<void> {
+  await setDoc(stammdatenDoc(), data)
+}
+
+export function subscribeTage(callback: (tage: Tag[]) => void): Unsubscribe {
+  const q = query(tageCol(), orderBy('datum', 'desc'))
+  return onSnapshot(q, (snap) => {
+    callback(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tag, 'id'>) })))
+  })
 }
 
 export async function getTage(): Promise<Tag[]> {
-  return db.tage.orderBy('datum').reverse().toArray()
+  const snap = await getDocs(query(tageCol(), orderBy('datum', 'desc')))
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tag, 'id'>) }))
 }
 
 export async function getOrCreateTag(datum: string): Promise<Tag> {
-  const existing = await db.tage.where('datum').equals(datum).first()
-  if (existing) return existing
-  const id = await db.tage.add({ datum })
-  return { id: id as number, datum }
+  const ref = tagDoc(datum)
+  const snap = await getDoc(ref)
+  if (snap.exists()) return { id: snap.id, ...(snap.data() as Omit<Tag, 'id'>) }
+  const tag: Omit<Tag, 'id'> = { datum }
+  await setDoc(ref, tag)
+  return { id: datum, ...tag }
 }
 
 export async function updateTag(tag: Tag): Promise<void> {
-  if (tag.id == null) return
-  await db.tage.update(tag.id, tag)
+  const { id, ...data } = tag
+  await setDoc(tagDoc(id), ohneUndefined(data), { merge: true })
 }
 
-export async function deleteTag(tagId: number): Promise<void> {
-  await db.transaction('rw', db.tage, db.eintraege, async () => {
-    await db.eintraege.where('tagId').equals(tagId).delete()
-    await db.tage.delete(tagId)
+export async function deleteTag(tagId: string): Promise<void> {
+  const eintraegeSnap = await getDocs(eintraegeCol(tagId))
+  const batch = writeBatch(firestore)
+  eintraegeSnap.docs.forEach((d) => batch.delete(d.ref))
+  batch.delete(tagDoc(tagId))
+  await batch.commit()
+}
+
+export function subscribeEintraege(tagId: string, callback: (eintraege: Eintrag[]) => void): Unsubscribe {
+  const q = query(eintraegeCol(tagId), orderBy('uhrzeit'))
+  return onSnapshot(q, (snap) => {
+    callback(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Eintrag, 'id'>) })))
   })
 }
 
-export async function getEintraege(tagId: number): Promise<Eintrag[]> {
-  return db.eintraege.where('tagId').equals(tagId).sortBy('uhrzeit')
+export async function getEintraege(tagId: string): Promise<Eintrag[]> {
+  const snap = await getDocs(query(eintraegeCol(tagId), orderBy('uhrzeit')))
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Eintrag, 'id'>) }))
 }
 
-export async function addEintrag(eintrag: Eintrag): Promise<number> {
-  return db.eintraege.add(eintrag) as unknown as Promise<number>
+export async function addEintrag(eintrag: Eintrag): Promise<void> {
+  const { tagId, ...data } = eintrag
+  await addDoc(eintraegeCol(tagId), ohneUndefined(data))
 }
 
 export async function updateEintrag(eintrag: Eintrag): Promise<void> {
-  if (eintrag.id == null) return
-  await db.eintraege.update(eintrag.id, eintrag)
+  if (!eintrag.id) return
+  const { id, tagId, ...data } = eintrag
+  await updateDoc(eintragDoc(tagId, id), ohneUndefined(data))
 }
 
-export async function deleteEintrag(id: number): Promise<void> {
-  await db.eintraege.delete(id)
+export async function deleteEintrag(tagId: string, id: string): Promise<void> {
+  await deleteDoc(eintragDoc(tagId, id))
 }
 
 interface Backup {
-  stammdaten: Stammdaten[]
-  tage: Tag[]
-  eintraege: Eintrag[]
+  stammdaten: Stammdaten
+  tage: (Tag & { eintraege: Eintrag[] })[]
 }
 
 export async function exportAlleDaten(): Promise<Backup> {
-  const [stammdaten, tage, eintraege] = await Promise.all([
-    db.stammdaten.toArray(),
-    db.tage.toArray(),
-    db.eintraege.toArray(),
-  ])
-  return { stammdaten, tage, eintraege }
+  const stammdaten = await getStammdaten()
+  const tage = await getTage()
+  const tageMitEintraegen = await Promise.all(
+    tage.map(async (tag) => ({ ...tag, eintraege: await getEintraege(tag.id) })),
+  )
+  return { stammdaten, tage: tageMitEintraegen }
 }
 
 export async function importAlleDaten(backup: Backup): Promise<void> {
-  await db.transaction('rw', db.stammdaten, db.tage, db.eintraege, async () => {
-    await Promise.all([db.stammdaten.clear(), db.tage.clear(), db.eintraege.clear()])
-    await db.stammdaten.bulkAdd(backup.stammdaten)
-    await db.tage.bulkAdd(backup.tage)
-    await db.eintraege.bulkAdd(backup.eintraege)
-  })
+  await saveStammdaten(backup.stammdaten)
+  for (const { id, eintraege, ...tagData } of backup.tage) {
+    await setDoc(tagDoc(id), ohneUndefined(tagData), { merge: true })
+    for (const { id: _eintragId, tagId: _tagId, ...eintragData } of eintraege) {
+      await addDoc(eintraegeCol(id), ohneUndefined(eintragData))
+    }
+  }
 }

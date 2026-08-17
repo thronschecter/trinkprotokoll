@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Eintrag, Harndrang, HoseZustand, Mengeneinheit } from '../types'
 
 interface Props {
-  tagId: number
+  tagId: string
   onAdd: (eintrag: Eintrag) => void
 }
 

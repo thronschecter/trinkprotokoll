@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Tag } from '../types'
-import { deleteTag, getEintraege, getOrCreateTag, getStammdaten, getTage } from '../db'
+import { deleteTag, getEintraege, getOrCreateTag, getStammdaten, subscribeTage } from '../db'
 
 interface Props {
   onTagOeffnen: (tag: Tag) => void
@@ -18,24 +18,19 @@ export function TagesUebersicht({ onTagOeffnen, onStammdatenOeffnen }: Props) {
   const [tage, setTage] = useState<Tag[]>([])
   const [exportiert, setExportiert] = useState(false)
 
-  async function neuLaden() {
-    setTage(await getTage())
-  }
-
   useEffect(() => {
-    neuLaden()
+    const unsubscribe = subscribeTage(setTage)
+    return unsubscribe
   }, [])
 
   async function neuerTag() {
     const tag = await getOrCreateTag(heuteAlsDatum())
-    await neuLaden()
     onTagOeffnen(tag)
   }
 
-  async function loeschen(tagId: number) {
+  async function loeschen(tagId: string) {
     if (!confirm('Diesen Tag inklusive aller Einträge löschen?')) return
     await deleteTag(tagId)
-    await neuLaden()
   }
 
   async function alleExportieren() {
@@ -44,7 +39,7 @@ export function TagesUebersicht({ onTagOeffnen, onStammdatenOeffnen }: Props) {
       const { exportTageAlsPdf } = await import('../pdf/exportTag')
       const stammdaten = await getStammdaten()
       const daten = await Promise.all(
-        tage.map(async (tag) => ({ tag, eintraege: await getEintraege(tag.id!) })),
+        tage.map(async (tag) => ({ tag, eintraege: await getEintraege(tag.id) })),
       )
       exportTageAlsPdf(stammdaten, daten)
     } finally {
@@ -74,11 +69,7 @@ export function TagesUebersicht({ onTagOeffnen, onStammdatenOeffnen }: Props) {
               <button className="tag-list-button" onClick={() => onTagOeffnen(tag)}>
                 {tag.datum}
               </button>
-              <button
-                className="btn-delete"
-                onClick={() => tag.id != null && loeschen(tag.id)}
-                aria-label="Tag löschen"
-              >
+              <button className="btn-delete" onClick={() => loeschen(tag.id)} aria-label="Tag löschen">
                 ✕
               </button>
             </li>

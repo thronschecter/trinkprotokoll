@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BettZustand, Eintrag, Tag } from '../types'
-import { addEintrag, deleteEintrag, getEintraege, updateTag } from '../db'
+import { addEintrag, deleteEintrag, subscribeEintraege, updateTag } from '../db'
 import { EntryForm } from '../components/EntryForm'
 import { EntryList } from '../components/EntryList'
 
@@ -13,24 +13,17 @@ interface Props {
 export function TagDetail({ tag, onZurueck, onTagGeaendert }: Props) {
   const [eintraege, setEintraege] = useState<Eintrag[]>([])
 
-  async function neuLaden() {
-    if (tag.id == null) return
-    setEintraege(await getEintraege(tag.id))
-  }
-
   useEffect(() => {
-    neuLaden()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const unsubscribe = subscribeEintraege(tag.id, setEintraege)
+    return unsubscribe
   }, [tag.id])
 
   async function hinzufuegen(neu: Eintrag) {
     await addEintrag(neu)
-    await neuLaden()
   }
 
-  async function loeschen(id: number) {
-    await deleteEintrag(id)
-    await neuLaden()
+  async function loeschen(id: string) {
+    await deleteEintrag(tag.id, id)
   }
 
   async function bettChange(bettNachtZustand: BettZustand) {
@@ -52,7 +45,7 @@ export function TagDetail({ tag, onZurueck, onTagGeaendert }: Props) {
       </button>
       <h1>{tag.datum}</h1>
 
-      <EntryForm tagId={tag.id!} onAdd={hinzufuegen} />
+      <EntryForm tagId={tag.id} onAdd={hinzufuegen} />
 
       <h2>Einträge</h2>
       <EntryList eintraege={eintraege} onDelete={loeschen} />

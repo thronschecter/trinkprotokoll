@@ -1,5 +1,4 @@
 export interface Stammdaten {
-  id: number // fest 1, es gibt nur einen Datensatz
   name: string
   geburtsdatum: string
   medikament: string
@@ -11,15 +10,15 @@ export type Mengeneinheit = 'ml' | 'g'
 export type BettZustand = 'trocken' | 'nass'
 
 export interface Tag {
-  id?: number
-  datum: string // YYYY-MM-DD
+  id: string // Datum, YYYY-MM-DD, dient als Firestore-Dokument-ID
+  datum: string
   bettNachtZustand?: BettZustand
   windelNachts?: boolean
 }
 
 export interface Eintrag {
-  id?: number
-  tagId: number
+  id?: string
+  tagId: string
   uhrzeit: string // HH:mm
   trinkmengeMl?: number
   harndrang?: Harndrang

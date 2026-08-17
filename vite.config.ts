@@ -4,6 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: process.env.GITHUB_ACTIONS ? '/trinkprotokoll/' : '/',
   plugins: [
     react(),
     VitePWA({
@@ -16,8 +17,6 @@ export default defineConfig({
         theme_color: '#2563eb',
         background_color: '#fafafa',
         display: 'standalone',
-        start_url: '/',
-        scope: '/',
         icons: [
           {
             src: 'icon-192.png',

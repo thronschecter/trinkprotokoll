@@ -2,7 +2,7 @@ import type { Eintrag } from '../types'
 
 interface Props {
   eintraege: Eintrag[]
-  onDelete: (id: number) => void
+  onDelete: (id: string) => void
 }
 
 export function EntryList({ eintraege, onDelete }: Props) {

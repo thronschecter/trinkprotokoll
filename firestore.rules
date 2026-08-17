@@ -1,0 +1,12 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Kein Login: Zugriff ist an den langen, zufälligen Familien-Code im Pfad gebunden.
+    // Wer den Code kennt, kann lesen/schreiben - Schutz ist die Unerratbarkeit des Codes,
+    // nicht ein Benutzerkonto.
+    match /families/{code}/{document=**} {
+      allow read, write: if code.size() >= 20;
+    }
+  }
+}
